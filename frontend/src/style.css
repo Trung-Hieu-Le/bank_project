@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/* Token lấy từ docs/stitch_modern_banking_web_forum/vnd_bank_design_system.md (chỉ bảng màu light). */
+@theme {
+  --color-primary: #0b2545;
+  --color-primary-container: #193151;
+  --color-on-primary-container: #d5e3ff;
+  --color-secondary: #0154cb;
+  --color-secondary-container: #dae2ff;
+  --color-gold: #fabc3e;
+  --color-gold-container: #ffdea7;
+  --color-on-gold: #271900;
+  --color-success: #006a63;
+  --color-success-container: #9cf2e8;
+  --color-on-success-container: #00201d;
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+  --color-surface: #faf9fc;
+  --color-surface-low: #f5f3f6;
+  --color-on-surface: #1b1b1e;
+  --color-on-surface-variant: #44474e;
+  --color-outline-variant: #c4c6cf;
+
+  /* Không nạp font ngoài: dùng font đã cài trên máy, không có thì dùng font hệ thống. */
+  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-surface text-on-surface font-sans tabular-nums;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+}
+
+/* Lớp dùng chung: mọi view dùng các lớp này, không lặp lại chuỗi utility. */
+@layer components {
+  .page-title {
+    @apply font-display text-2xl font-bold tracking-tight sm:text-[28px];
+  }
+  .card {
+    @apply border-outline-variant rounded-2xl border bg-white p-4 sm:p-6;
+  }
+  .field {
+    @apply flex flex-col gap-1.5 text-sm font-semibold;
+  }
+  .input {
+    @apply border-outline-variant focus:border-secondary focus:outline-secondary/30 w-full rounded-xl border bg-white px-4 py-2.5 text-base font-normal focus:outline-2 disabled:opacity-50;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-primary hover:bg-primary-container text-white;
+  }
+  .btn-outline {
+    @apply border-outline-variant text-primary hover:bg-surface-low border bg-white;
+  }
+  .link {
+    @apply text-secondary text-sm font-semibold hover:underline;
+  }
+  .badge {
+    @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+  .alert-error {
+    @apply bg-error-container text-on-error-container rounded-xl px-3 py-2 text-sm font-normal;
+  }
+  .alert-warning {
+    @apply bg-gold-container text-on-gold rounded-xl px-3 py-2 text-sm font-normal;
+  }
+  .field-error {
+    @apply text-error text-sm font-normal;
+  }
+  .muted {
+    @apply text-on-surface-variant text-sm;
+  }
+}
