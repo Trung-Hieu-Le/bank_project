@@ -1,0 +1,160 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:bank}
+    username: ${DB_USER:bank_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      data-source-properties:
+        # NFR-06: không để driver đưa DETAIL của PostgreSQL (vd "Key (phone)=...") vào exception/log.
+        logServerErrorDetail: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # ADR-0013: Flyway là nguồn schema duy nhất
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  application:
+    name: bank-core
+  task:
+    scheduling:
+      # Mặc định một luồng: đối soát chờ đối tác sẽ làm đứng truy vấn lại, hết hạn OTP, gửi lại outbox.
+      pool:
+        size: 4
+  jackson:
+    # Bỏ trường null/rỗng khỏi JSON.
+    default-property-inclusion: non_empty
+  modulith:
+    events:
+      # ADR-0012 (sửa 2026-12-24): chỉ tạo publication gửi Kafka khi bật Kafka; khi tắt, sự kiện
+      # chỉ tới listener trong process, không tích lũy hàng chờ và không gửi bù lúc bật lại.
+      externalization:
+        enabled: ${transfer.events.kafka-enabled}
+      # Tiến trình dừng giữa chừng làm sự kiện kẹt ở PUBLISHED/PROCESSING/RESUBMITTED; quá ngưỡng thì
+      # chuyển FAILED để OutboxRetrier gửi lại (at-least-once, NFR-07; consumer khử trùng).
+      staleness:
+        published: ${OUTBOX_STALE_AFTER:5m}
+        processing: ${OUTBOX_STALE_AFTER:5m}
+        resubmitted: ${OUTBOX_STALE_AFTER:5m}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: notification
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # Timeout lệnh Redis (DD §6.2); lỗi/timeout → SessionStoreUnavailableException → 503.
+      timeout: ${REDIS_TIMEOUT_MS:500}ms
+
+logging:
+  structured:
+    format:
+      # DD iam §9.2: log JSON, MDC (correlationId) được đưa vào mỗi dòng.
+      console: ecs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Chỉ health (DD §9.1, rule security P1); không env/beans/heapdump...
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+iam:
+  max-request-body-bytes: ${MAX_REQUEST_BODY_BYTES:4096}
+  admin-seed:
+    # Trống cả hai = không seed (DD §6.4).
+    phone: ${ADMIN_SEED_PHONE:}
+    password: ${ADMIN_SEED_PASSWORD:}
+  bcrypt-cost: ${BCRYPT_COST:10}
+  session-store: ${IAM_SESSION_STORE:redis}
+  login:
+    max-fails: ${LOGIN_MAX_FAILS:5}
+    lock-seconds: ${LOGIN_LOCK_SECONDS:900}
+  jwt:
+    # Không có giá trị mặc định cho khóa/issuer/audience: thiếu thì không khởi động.
+    signing-key: ${JWT_SIGNING_KEY:}
+    issuer: ${JWT_ISSUER:}
+    audience: ${JWT_AUDIENCE:}
+    access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+    refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:1209600}
+
+transfer:
+  events:
+    kafka-enabled: ${TRANSFER_EVENTS_KAFKA_ENABLED:false}
+    topic-partitions: ${TRANSFER_TOPIC_PARTITIONS:3}
+    retry-interval-seconds: ${OUTBOX_RETRY_INTERVAL_SECONDS:30}
+    retry-older-than-seconds: ${OUTBOX_RETRY_OLDER_THAN_SECONDS:60}
+  # Hạn mức và thời gian (DD internal-transfer §8). Đơn vị VND.
+  max-per-transfer: ${TRANSFER_MAX_PER_TXN:500000000}
+  max-per-day: ${TRANSFER_MAX_PER_DAY:1000000000}
+  otp-threshold: ${TRANSFER_OTP_THRESHOLD:10000000}
+  idempotency-ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
+  idempotency-stale-seconds: ${IDEMPOTENCY_STALE_SECONDS:120}
+  tx-timeout-seconds: ${TRANSFER_TX_TIMEOUT_SECONDS:30}
+  lock-timeout-ms: ${TRANSFER_LOCK_TIMEOUT_MS:3000}
+  rate-limit-per-minute: ${TRANSFER_RATE_LIMIT_PER_MINUTE:10}
+  otp-max-fails: ${TRANSFER_OTP_MAX_FAILS:5}
+  lock-seconds: ${TRANSFER_LOCK_SECONDS:900}
+  otp-ttl-seconds: ${TRANSFER_OTP_TTL_SECONDS:300}
+  otp-expose: ${TRANSFER_OTP_EXPOSE:false}   # true chỉ ở demo/test: trả OTP trong response
+  otp-hmac-secret: ${OTP_HMAC_SECRET:}       # secret; bắt buộc khi TRANSFER_STORE=redis
+  store: ${TRANSFER_STORE:redis}
+  reconciliation-interval-minutes: ${RECONCILIATION_INTERVAL_MINUTES:60}
+  reaper-interval-ms: ${TRANSFER_REAPER_INTERVAL_MS:30000}
+  seeder:
+    enabled: ${TRANSFER_SEEDER_ENABLED:false}   # true chỉ ở dev/demo; tạo tiền từ EQUITY
+
+# Liên ngân hàng (DD interbank §8). Chỉ bật khi Kafka bật; khi đó khóa phải dài tối thiểu 32 byte.
+interbank:
+  enabled: ${INTERBANK_ENABLED:false}
+  gateway-url: ${INTERBANK_GATEWAY_URL:http://localhost:8082}
+  internal-hmac-key: ${INTERBANK_INTERNAL_HMAC_KEY:}
+  # Số lần truy vấn lại lệnh PENDING trước khi chuyển xử lý thủ công (DD §6.4). Chu kỳ quét dùng
+  # transfer.reaper-interval-ms.
+  requery-max: ${INTERBANK_REQUERY_MAX:10}
+  # Tra tên người nhận, theo người dùng.
+  inquiry-rate-limit-per-minute: ${INTERBANK_INQUIRY_RATE_LIMIT_PER_MINUTE:10}
+  # Trần mỗi lệnh đến (VND); vượt thì từ chối AMOUNT_LIMIT_EXCEEDED.
+  inbound-max-per-txn: ${INTERBANK_INBOUND_MAX_PER_TXN:500000000}
+  # Chu kỳ đối soát với sao kê đối tác và số dư bù trừ (DD §9).
+  reconciliation-interval-minutes: ${INTERBANK_RECONCILIATION_INTERVAL_MINUTES:60}
+  # Ngân hàng nhận (giả), khớp napas-simulator.
+  banks:
+    - code: DEMOB
+      name: Ngan hang Demo B
+    - code: DEMOC
+      name: Ngan hang Demo C
+
+# Khách demo (chỉ khi transfer.seeder.enabled=true). Trống SĐT và mật khẩu = không seed; không mặc
+# định mật khẩu.
+demo:
+  seed:
+    phone: ${DEMO_SEED_PHONE:}
+    password: ${DEMO_SEED_PASSWORD:}
+    amount: ${DEMO_SEED_AMOUNT:100000000}
+
+# Mở tài khoản (DD open-account §8). Mọi giá trị của feature nằm ở đây, không rải trong code.
+account:
+  max-per-user: ${ACCOUNT_MAX_PER_USER:10}
+  open-rate-limit-per-hour: ${ACCOUNT_OPEN_RATE_LIMIT_PER_HOUR:5}
+  number-retries: ${ACCOUNT_NUMBER_RETRIES:5}
+  idempotency-ttl-hours: ${ACCOUNT_IDEMPOTENCY_TTL_HOURS:24}
+  lock-timeout-ms: ${ACCOUNT_LOCK_TIMEOUT_MS:3000}
+  store: ${ACCOUNT_STORE:redis}   # memory chỉ cho profile demo/test

@@ -1,0 +1,109 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)",
+      "Bash(git checkout --:*)",
+      "Bash(git restore:*)",
+      "Bash(git branch -D:*)",
+      "Bash(git branch -d:*)",
+      "Bash(git * --force:*)",
+      "Bash(git * --force-with-lease:*)",
+      "Bash(git * --no-verify:*)",
+      "PowerShell(git commit:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(git merge:*)",
+      "PowerShell(git rebase:*)",
+      "PowerShell(git reset --hard:*)",
+      "PowerShell(git clean:*)",
+      "PowerShell(git checkout --:*)",
+      "PowerShell(git restore:*)",
+      "PowerShell(git branch -D:*)",
+      "PowerShell(git branch -d:*)",
+      "PowerShell(git * --force:*)",
+      "PowerShell(git * --no-verify:*)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/*.p12)",
+      "Read(./**/*.pfx)",
+      "Read(./**/*.jks)",
+      "Read(./**/id_rsa*)",
+      "Read(./**/secrets/**)",
+      "Edit(./.env)",
+      "Edit(./**/*.pem)",
+      "Edit(./**/*.key)",
+      "Edit(./**/secrets/**)",
+      "Bash(rm -r:*)",
+      "Bash(rm -fr:*)",
+      "Bash(rm -rf:*)",
+      "Bash(rmdir /s:*)",
+      "Bash(del /s:*)",
+      "PowerShell(Remove-Item * -Recurse*)",
+      "PowerShell(rm * -Recurse*)",
+      "PowerShell(ri * -Recurse*)"
+    ],
+    "ask": [
+      "Bash(docker compose down:*)",
+      "Bash(docker compose rm:*)",
+      "Bash(docker volume rm:*)",
+      "Bash(docker volume prune:*)",
+      "Bash(docker system prune:*)",
+      "Bash(docker rm:*)",
+      "Bash(docker rmi:*)",
+      "Bash(*flyway:clean*)",
+      "Bash(*flyway:repair*)",
+      "PowerShell(docker compose down:*)",
+      "PowerShell(docker compose rm:*)",
+      "PowerShell(docker volume rm:*)",
+      "PowerShell(docker volume prune:*)",
+      "PowerShell(docker system prune:*)",
+      "PowerShell(docker rm:*)",
+      "PowerShell(docker rmi:*)",
+      "PowerShell(*flyway:clean*)",
+      "PowerShell(*flyway:repair*)"
+    ],
+    "allow": [
+      "Read(./.env.example)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "PowerShell(git status:*)",
+      "PowerShell(git diff:*)",
+      "PowerShell(git log:*)",
+      "PowerShell(git show:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .claude/hooks/run-node.sh guard-secrets.mjs -FailClosed"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .claude/hooks/run-node.sh format.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}

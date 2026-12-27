@@ -1,0 +1,20 @@
+package vn.mini.bank.iam.domain;
+
+/** Mã lỗi ổn định của API (DD §4). Ánh xạ sang HTTP nằm ở lớp {@code api}. */
+public enum IamErrorCode {
+    MALFORMED_REQUEST,
+    VALIDATION_ERROR,
+    PHONE_ALREADY_REGISTERED,
+    INVALID_CREDENTIALS,
+    INVALID_REFRESH_TOKEN,
+    INVALID_OLD_PASSWORD,
+    UNAUTHENTICATED,
+    FORBIDDEN,
+    PAYLOAD_TOO_LARGE,
+    ACCOUNT_LOCKED,
+    SERVICE_UNAVAILABLE,
+    NOT_FOUND,
+    METHOD_NOT_ALLOWED,
+    UNSUPPORTED_MEDIA_TYPE,
+    INTERNAL_ERROR
+}

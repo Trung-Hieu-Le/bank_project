@@ -1,12 +1,13 @@
 # Mini Core Banking
 
-Project portfolio Java Backend: hệ thống ngân hàng số thu nhỏ (Spring Boot 4.1, Spring Modulith, Kafka, PostgreSQL, Vue 3).
+Hệ thống ngân hàng số thu nhỏ (Spring Boot 4.1, Spring Modulith, Kafka, PostgreSQL, Redis, Vue 3).
 
 - Thông tin kỹ thuật, convention, quy tắc nghiệp vụ: [CLAUDE.md](CLAUDE.md)
 - Quy trình làm việc với AI: `.claude/skills/sdlc-*` (brainstorm → plan → BD → DD → code → test → review), quy tắc ở `.claude/rules/`.
-- Tài liệu: [docs/](docs/)
+- Tài liệu thiết kế nằm ở `docs/` trên máy phát triển, không đưa lên git.
+- CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) (test backend và frontend).
 
-Trạng thái: đã có `iam`, mở tài khoản, chuyển tiền nội bộ và liên ngân hàng, thông báo biến động số dư, cập nhật realtime qua WebSocket (backend và frontend Vue). Chưa đo hiệu năng. Đặc tả tổng: [SRS](docs/00-requirements/srs.md).
+Trạng thái: đã có `iam`, mở tài khoản, chuyển tiền nội bộ và liên ngân hàng, thông báo biến động số dư, cập nhật realtime qua WebSocket (backend và frontend Vue). Chưa đo hiệu năng chuyển tiền nội bộ. Chưa có bản demo online.
 
 ## Chạy thử cả ứng dụng
 1. Sao chép `.env.example` thành `.env`, thay mọi `CHANGE_ME`. `JWT_SIGNING_KEY` phải là Base64 của ít nhất 32 byte (`openssl rand -base64 48`), sai dạng thì `bank-core` không khởi động; `OTP_HMAC_SECRET` tối thiểu 16 ký tự.

@@ -1,0 +1,156 @@
+# Hạ tầng local cho iam: PostgreSQL + Redis. Chạy từ thư mục gốc dự án:
+#   docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+# Cần .env (sao chép từ .env.example, đặt DB_PASSWORD và REDIS_PASSWORD). Cổng chỉ mở trên 127.0.0.1.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${DB_NAME:-bank}
+      POSTGRES_USER: ${DB_USER:-bank_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Đặt DB_PASSWORD trong .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    # noeviction + AOF: không evict khóa iam:* (mất bộ đếm = tự mở khóa), giữ phiên khi khởi động lại (DD iam §6.2)
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory-policy noeviction --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Đặt REDIS_PASSWORD trong .env}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Kafka một node, KRaft (ADR-0014). Luôn chạy cùng profile "app". Chỉ hạ tầng kèm Kafka (bank-core
+  # chạy ngoài compose): docker compose --profile kafka up -d và đặt TRANSFER_EVENTS_KAFKA_ENABLED=true.
+  # Topic do ứng dụng tạo (không auto-create).
+  kafka:
+    profiles: ["kafka", "app"]
+    image: apache/kafka:4.2.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: HOST://:9092,INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data   # mặc định của image là /tmp: mất topic/offset khi tạo lại container
+    ports:
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # --- Ứng dụng (profile "app"): docker compose --profile app up -d ---
+  # Cần jar đã build (./mvnw -f backend/pom.xml verify) và .env đủ biến (JWT_*, DB_*, REDIS_*).
+  bank-core:
+    profiles: ["app"]
+    build:
+      context: ../../backend/bank-core
+      dockerfile: Dockerfile
+    # BANK_ENV_FILE cho phép dùng file env khác (đường dẫn tương đối tính từ deploy/compose).
+    env_file: ${BANK_ENV_FILE:-../../.env}
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432          # cổng trong mạng compose, không phải cổng map ra máy
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # Ghi đè giá trị trong .env (mẫu để false cho lúc chạy ngoài compose): profile app luôn có Kafka.
+      TRANSFER_EVENTS_KAFKA_ENABLED: "true"
+      # Sau nginx: lấy IP client từ X-Forwarded-For (chỉ tin proxy ở dải mạng nội bộ) để audit đúng.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      # Liên ngân hàng: INTERBANK_ENABLED và INTERBANK_INTERNAL_HMAC_KEY đến từ env_file. Ở đây chỉ
+      # ghi đè URL (mẫu để localhost) và bỏ khóa đối tác, bank-core không dùng tới.
+      INTERBANK_GATEWAY_URL: http://interbank-gateway:8082
+      INTERBANK_PARTNER_HMAC_KEY: ""
+      # TRANSFER_SEEDER_ENABLED và DEMO_SEED_* (khách demo) đến từ env_file ở trên.
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${BANK_CORE_PORT:-8080}:8080"
+    # Image JRE không có curl/wget nên dùng /dev/tcp của bash. interbank-gateway chờ healthy.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 10
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ../../frontend
+    depends_on:
+      - bank-core
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8081}:80"
+
+  # --- Liên ngân hàng (profile "interbank", dùng CÙNG profile "app"):
+  #   docker compose --profile app --profile interbank up -d --build
+  # Cần thêm trong .env: INTERBANK_ENABLED=true và hai khóa INTERBANK_*_HMAC_KEY (tối thiểu 32 byte,
+  # thiếu thì service không khởi động). Biến khóa để mặc định rỗng, không dùng ":?", vì compose nội
+  # suy cả file kể cả khi profile không bật. Healthcheck lấy từ Dockerfile.
+  napas-simulator:
+    profiles: ["interbank"]
+    build:
+      context: ../../backend/napas-simulator
+      dockerfile: Dockerfile
+    environment:
+      INTERBANK_PARTNER_HMAC_KEY: ${INTERBANK_PARTNER_HMAC_KEY:-}
+      # /demo/inbound gọi gateway qua mạng compose.
+      INTERBANK_GATEWAY_URL: http://interbank-gateway:8082
+    ports:
+      # /demo/** không ký: chỉ được mở trên 127.0.0.1.
+      - "127.0.0.1:${NAPAS_SIMULATOR_PORT:-8083}:8083"
+
+  # Không map cổng ra máy: /internal/** chỉ bank-core gọi, /partner/** chỉ simulator gọi, đều trong
+  # mạng compose.
+  interbank-gateway:
+    profiles: ["interbank"]
+    build:
+      context: ../../backend/interbank-gateway
+      dockerfile: Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # Cùng số partition với bank-core.
+      KAFKA_TOPIC_PARTITIONS: ${TRANSFER_TOPIC_PARTITIONS:-3}
+      INTERBANK_BANK_URL: http://bank-core:8080
+      INTERBANK_PARTNER_URL: http://napas-simulator:8083
+      INTERBANK_PARTNER_HMAC_KEY: ${INTERBANK_PARTNER_HMAC_KEY:-}
+      INTERBANK_INTERNAL_HMAC_KEY: ${INTERBANK_INTERNAL_HMAC_KEY:-}
+    depends_on:
+      kafka: { condition: service_healthy }
+      napas-simulator: { condition: service_healthy }
+      # bank-core tạo topic lệnh (broker không tự tạo).
+      bank-core: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  kafkadata:
