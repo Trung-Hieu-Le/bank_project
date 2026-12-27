@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: napas-simulator
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    default-property-inclusion: non_empty
+
+napas:
+  # Khóa dùng chung với gateway, tối thiểu 32 byte; thiếu thì không khởi động.
+  hmac-key: ${INTERBANK_PARTNER_HMAC_KEY:}
+  # Nơi gửi lệnh đến (POST /partner/inbound), dùng cho /demo/inbound.
+  gateway-url: ${INTERBANK_GATEWAY_URL:http://localhost:8082}
+  delay: 10s
+  no-reply-hold: 30s
+
+server:
+  # /demo/** không ký nên mặc định chỉ nghe máy cục bộ (container đặt 0.0.0.0, compose map 127.0.0.1).
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8083}
+
+logging:
+  structured:
+    format:
+      # Log JSON như bank-core: MDC (correlationId) nằm trên mỗi dòng.
+      console: ecs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Chỉ health (rule security P1).
+        include: health
+  endpoint:
+    health:
+      show-details: never

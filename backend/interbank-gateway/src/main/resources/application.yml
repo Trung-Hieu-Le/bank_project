@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: interbank-gateway
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: interbank-gateway
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      # Một lệnh xấu nhất khoảng 70 giây (bank-core 7s, truy vấn rồi gửi lại 2 x 21s, phát kết quả
+      # 20s): 3 lệnh một lô vẫn nằm trong max.poll.interval (5 phút).
+      max-poll-records: 3
+    listener:
+      concurrency: 3
+
+# Địa chỉ cố định từ cấu hình (chống SSRF); khóa thiếu hoặc dưới 32 byte thì không khởi động.
+interbank:
+  partner-url: ${INTERBANK_PARTNER_URL:http://localhost:8083}
+  bank-url: ${INTERBANK_BANK_URL:http://localhost:8080}
+  partner-hmac-key: ${INTERBANK_PARTNER_HMAC_KEY:}
+  internal-hmac-key: ${INTERBANK_INTERNAL_HMAC_KEY:}
+  topic-partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+
+server:
+  port: ${SERVER_PORT:8082}
+
+logging:
+  structured:
+    format:
+      # Log JSON như bank-core: MDC (correlationId) nằm trên mỗi dòng.
+      console: ecs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Chỉ health (rule security P1).
+        include: health
+  endpoint:
+    health:
+      show-details: never
